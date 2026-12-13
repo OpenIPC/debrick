@@ -79,5 +79,15 @@ namespace debrick.Properties {
                 return ((byte[])(obj));
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized resource of type System.Byte[].
+        /// </summary>
+        internal static byte[] hi3516cv613 {
+            get {
+                object obj = ResourceManager.GetObject("hi3516cv613", resourceCulture);
+                return ((byte[])(obj));
+            }
+        }
     }
 }

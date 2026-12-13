@@ -1,10 +1,10 @@
-![OpenIPC logo][logo]
-
 ## Debrick
 
-Open-source software for Windows, which allows you to flash the camera (on Goke SoC gk7205v200/210/300) in a few clicks, without using the command line and any additional programs (like PuTTY, Tftpd64, python, etc.)
+Open-source software for Windows, which allows you to flash the camera  in a few clicks, without using the command line and any additional programs (like PuTTY, Tftpd64, python, etc.)
 
-Originally сreated to simplify (automate) the flashing of cameras, but can also be used to read dump flash, restore bricked/passworded cameras and writing [OpenIPC](https://openipc.org/) binary files (similar [burn](https://github.com/OpenIPC/burn)).
+Currently supported SoCs: Goke GK7205V200/210, Goke GK7205V300, HiSilicon Hi3516CV610-20S (CV613)
+
+Originally created to simplify and automate camera flashing without a CLI, this tool can also be used to dump flash memory, recover bricked or password-locked cameras, and write [OpenIPC](https://openipc.org/) binary files.
 
 You can download debrick tool [here](https://github.com/OpenIPC/debrick/releases/tag/latest).
 
@@ -24,4 +24,3 @@ After flashing the OpenIPC binary file, you may need to reboot the device severa
 
 Please **_[support our project](https://openipc.org/support-open-source)_** with donations or orders for development or maintenance. Thank you!
 
-[logo]: https://openipc.org/assets/openipc-logo-black.svg

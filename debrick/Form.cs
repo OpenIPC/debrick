@@ -1,9 +1,8 @@
-using System.IO.Ports;
-using System.Net.Sockets;
-using System.Net;
-using System.Text;
 using System.Diagnostics;
-
+using System.IO.Ports;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 
 namespace debrick
 {
@@ -72,6 +71,9 @@ namespace debrick
             public int sizeE;
             public byte[] data;
         }
+
+
+        int socN = 0;
 
         readonly List<FLASH_FILE> files = [];
         byte[] tBuf = new byte[1];
@@ -315,9 +317,10 @@ namespace debrick
             checkedListBox.Items.Clear();
             checkedListBox.Items.Add("gk7205v200/210");
             checkedListBox.Items.Add("gk7205v300");
+            checkedListBox.Items.Add("hi3516cv610-20s(613)");
             checkedListBox.SetItemChecked(0, true);
             checkedListBox.Visible = true;
-            label.Text = "Select SoC:";
+            label.Text = "Select a supported SoC:";
             button0.Text = "OK";
             button0.Left = this.Width / 2 - button0.Width / 2; ;
             button0.Enabled = true;
@@ -421,9 +424,14 @@ namespace debrick
                         {
                             ubootFile = Properties.Resources.gk7205v2;
                         }
-                        else
+                        else if (soc.Contains("v3"))
                         {
                             ubootFile = Properties.Resources.gk7205v3;
+                        }
+                        else
+                        {
+                            ubootFile = Properties.Resources.hi3516cv613;
+                            socN = 2;
                         }
                     }
                     ShowSelectPort();
@@ -432,28 +440,58 @@ namespace debrick
             else if (btn.Text == "Listen")
             {
                 if (ubootFile == null) return;
-                button1.Visible = false;
-                checkedListBox.Visible = false;
-                label.Text = "Listening on a port " + checkedListBox.CheckedItems[0]?.ToString();
-                label.Text += "\nTurn off->on the camera power";
-                button0.Text = "Cancel";
-                button0.Left = this.Width / 2 - button0.Width / 2; ;
-                progressBar.Value = 0;
-                progressBar.Maximum = SP_BOOT_SPL_LEN / SP_MAX_DATA_LEN + (ubootFile.Length + SP_MAX_DATA_LEN + 1) / SP_MAX_DATA_LEN + 1;
-                progressBar.Style = ProgressBarStyle.Marquee;
-                progressBar.Visible = true;
-                Refresh();
-                try
+                if (socN == 2)
                 {
-                    serialPort = new SerialPort(checkedListBox.CheckedItems[0]?.ToString(), 115200, Parity.None, 8, StopBits.One);
-                    serialPort.Open();
-                    run = true;
-                    threadBootLoad = new Thread(ThreadBootLoad);
-                    threadBootLoad.Start();
+
+                    button1.Visible = false;
+                    checkedListBox.Visible = false;
+                    label.Text = "Listening on a port " + checkedListBox.CheckedItems[0]?.ToString();
+                    label.Text += "\nTurn off->on the camera power";
+                    button0.Text = "Cancel";
+                    button0.Left = this.Width / 2 - button0.Width / 2; ;
+                    progressBar.Value = 0;
+                    progressBar.Maximum = ubootFile.Length;
+                    progressBar.Style = ProgressBarStyle.Marquee;
+                    progressBar.Visible = true;
+                    Refresh();
+                    try
+                    {
+                        serialPort = new SerialPort(checkedListBox.CheckedItems[0]?.ToString(), 115200, Parity.None, 8, StopBits.One);
+                        serialPort.Open();
+                        run = true;
+                        threadBootLoad = new Thread(ThreadBootLoad613);
+                        threadBootLoad.Start();
+                    }
+                    catch
+                    {
+                        ShowFinish("Fail serial port! Unable to open a port.\nReset the equipment and try again");
+                    }
                 }
-                catch
+                else
                 {
-                    ShowFinish("Fail serial port! Unable to open a port.\nReset the equipment and try again");
+                    button1.Visible = false;
+                    checkedListBox.Visible = false;
+                    label.Text = "Listening on a port " + checkedListBox.CheckedItems[0]?.ToString();
+                    label.Text += "\nTurn off->on the camera power";
+                    button0.Text = "Cancel";
+                    button0.Left = this.Width / 2 - button0.Width / 2; ;
+                    progressBar.Value = 0;
+                    progressBar.Maximum = SP_BOOT_SPL_LEN / SP_MAX_DATA_LEN + (ubootFile.Length + SP_MAX_DATA_LEN + 1) / SP_MAX_DATA_LEN + 1;
+                    progressBar.Style = ProgressBarStyle.Marquee;
+                    progressBar.Visible = true;
+                    Refresh();
+                    try
+                    {
+                        serialPort = new SerialPort(checkedListBox.CheckedItems[0]?.ToString(), 115200, Parity.None, 8, StopBits.One);
+                        serialPort.Open();
+                        run = true;
+                        threadBootLoad = new Thread(ThreadBootLoad);
+                        threadBootLoad.Start();
+                    }
+                    catch
+                    {
+                        ShowFinish("Fail serial port! Unable to open a port.\nReset the equipment and try again");
+                    }
                 }
             }
             else if (btn.Text.StartsWith("Burn "))
@@ -598,6 +636,121 @@ namespace debrick
             }
         }
 
+        private void ThreadBootLoad613()
+        {
+            byte[] mag = [
+                0xef,0xbe,0xad,0xde,
+                0x12,0x00,0xf0,0x0f,
+                0x00,0xc2,0x01,0x00,
+                0x08,0x01,0x00,0x09,
+                0xc9,0xf5
+            ];
+            string textError = "Fail serial port!\nSomething went wrong.\nCheck wiring connections,\nreset the equipment and try again";
+            byte[] b = new byte[1];
+
+            serialPort.ReadTimeout = 10;
+            while (run)
+            {
+                if (!Write(mag, mag.Length)) goto FAIL;
+                if (Read(b))
+                {
+                    if (b[0] != mag[0]) goto FAIL;
+                    RecvFlushDataBoot();
+                    break;
+                }
+            }
+            if (!run) return;
+
+            try
+            {
+                Invoke(ShowLoading);
+                Invoke(ProgressStage, 0);
+            }
+            catch { return; }
+
+            const int DDR_OFFSET = 0x5c00;
+            const int UBT_OFFSET = 0x9400;
+            const int GSL_ADDR = 0x04021a00;
+            const int WRK_ADDR = 0x41000000;
+
+            if (!SendDataBoot(GSL_ADDR, 0, DDR_OFFSET)) goto FAIL;
+            RecvFlushDataBoot();
+
+            if (!SendDataBoot(WRK_ADDR, DDR_OFFSET, UBT_OFFSET)) goto FAIL;
+            RecvFlushDataBoot();
+
+            if (!SendDataBoot(WRK_ADDR, UBT_OFFSET, 0)) goto FAIL;
+
+            b[0] = 0x03;
+            for (int i = 0; i < 3; i++)
+            {
+                Write(b, 1);
+            }
+
+            Thread.Sleep(1000);
+
+            byte[] buf = RecvFlushDataBoot();
+
+            flashInfo = "";
+            flashSize = 0;
+
+            string info = Encoding.ASCII.GetString(buf);
+            string find = "Chip:";
+            int iS = info.IndexOf(find);
+            if (iS != -1)
+            {
+                iS += find.Length;
+                string fs = info[iS..];
+                fs = new string(fs.TakeWhile(char.IsDigit).ToArray());
+                int.TryParse(fs, out flashSize);
+                flashSize *= 0x100000;
+                if (flashSize == 0)
+                {
+                    textError = "Fail SoC!\nMaybe the wrong choice.\nTry again";
+                    goto FAIL;
+                }
+            }
+            if (flashSize == 0)
+            {
+                textError = "Fail SoC!\nMaybe the wrong choice.\nTry again";
+                goto FAIL;
+            }
+            find = "Name:";
+            iS = info.IndexOf(find);
+            if (iS != -1)
+            {
+                iS += find.Length + 1;
+                string name = info[iS..];
+                int iE = name.IndexOf('"', 0);
+                if (iE != -1)
+                {
+                    name = name.Substring(0, iE - 1);
+                    flashInfo = "Flash:" + name + "(" + flashSize / 0x100000 + "MB)";
+                }
+                else
+                {
+                    flashInfo = "Flash:" + "(" + flashSize / 0x100000 + "MB)";
+                }
+
+            }
+            serverIP = GetLocalIPAddress();
+            try
+            {
+                Invoke(ShowServerStart);
+            }
+            catch { return; }
+            return;
+
+        FAIL:
+            run = false;
+            serialPort?.Close();
+            try
+            {
+                Invoke(ShowFinish, textError);
+            }
+            catch { return; }
+            return;
+        }
         private void ThreadBootLoad()
         {
             int cnt = 0;
@@ -730,6 +883,7 @@ namespace debrick
         private void ThreadSendCmd()
         {
             if (serialPort.IsOpen == false) return;
+            RecvFlushDataBoot();
             serialPort.ReadTimeout = 8000;
             while (run && cmd.Length != 0)
             {
@@ -747,7 +901,7 @@ namespace debrick
                     if (Read(b))
                     {
                         line += Encoding.ASCII.GetString(b);
-                        if (line.Contains("goke #"))
+                        if (line.Contains("goke #") || line.Contains("OpenIPC #"))
                         {
                             break;
                         }
@@ -849,7 +1003,8 @@ namespace debrick
                                     }
                                     catch { return; }
                                 }
-                                else {
+                                else
+                                {
                                     try
                                     {
                                         Invoke(ShowFinish, "Dump. Fail!\nSomething went wrong\nTry again");
@@ -885,7 +1040,8 @@ namespace debrick
                                         catch { return; }
                                     }
                                 }
-                                else {
+                                else
+                                {
                                     try
                                     {
                                         Invoke(ShowFinish, "Dump. Fail!\nSomething went wrong\nTry again");
@@ -1018,6 +1174,56 @@ namespace debrick
             progressBar.Maximum = progressMax;
             progressBar.Visible = true;
             Refresh();
+        }
+
+
+        private bool SendDataBoot(int addr, int offsetB, int offsetE)
+        {
+            if (ubootFile == null) return false;
+            serialPort.ReadTimeout = 30;
+
+            if (offsetE == 0) offsetE = ubootFile.Length;
+            int length = offsetE - offsetB;
+
+            if (!Send_frame_head(length, addr)) return false;
+            int seq = 1;
+            byte[] data = new byte[SP_MAX_DATA_LEN];
+            int o = offsetB;
+            while (o < offsetE)
+            {
+                int dataLen = offsetE - o;
+                if (dataLen > SP_MAX_DATA_LEN)
+                {
+                    dataLen = SP_MAX_DATA_LEN;
+                }
+                Array.Copy(ubootFile, o, data, 0, dataLen);
+                o += dataLen;
+                if (!Send_frame_data(seq, data, dataLen)) return false;
+                seq++;
+                try
+                {
+                    Invoke(ProgressStage, o);
+                }
+                catch { return false; }
+            }
+            if (!Send_frame_tail(seq)) return false;
+
+            return true;
+        }
+
+        private byte[] RecvFlushDataBoot()
+        {
+            serialPort.ReadTimeout = 300;
+            List<byte> buffer = new List<byte>();
+
+            byte[] b = new byte[1];
+            while (Read(b))
+            {
+                buffer.Add((byte)b[0]);
+
+            }
+            return buffer.ToArray();
+
         }
 
         private bool Send_uboot()
@@ -1161,9 +1367,9 @@ namespace debrick
         {
             int i = 0;
             byte[] frame = new byte[14];
-            frame[i++] = 254;
+            frame[i++] = 0xfe;
             frame[i++] = 0;
-            frame[i++] = 255;
+            frame[i++] = 0xff;
             frame[i++] = 1;
             frame[i++] = (byte)((length >> 24) & 0xff);
             frame[i++] = (byte)((length >> 16) & 0xff);
